@@ -7,18 +7,26 @@ function computeSplits({ splitType, amountPaise, memberIds, shares = {} }) {
     throw new Error('At least one member is required');
   }
 
+  const normalizedIds = memberIds.map((id) => Number(id));
+  if (normalizedIds.some((id) => !Number.isInteger(id) || id <= 0)) {
+    throw new Error('memberIds must be positive integers');
+  }
+  if (new Set(normalizedIds).size !== normalizedIds.length) {
+    throw new Error('Duplicate members are not allowed');
+  }
+
   if (splitType === 'EQUAL') {
-    const n = memberIds.length;
+    const n = normalizedIds.length;
     const base = Math.floor(total / n);
     const remainder = total % n;
-    return memberIds.map((userId, idx) => ({
+    return normalizedIds.map((userId, idx) => ({
       userId,
       sharePaise: base + (idx < remainder ? 1 : 0),
     }));
   }
 
   if (splitType === 'EXACT') {
-    const result = memberIds.map((userId) => {
+    const result = normalizedIds.map((userId) => {
       const sharePaise = Number(shares[userId] ?? 0);
       if (!Number.isInteger(sharePaise) || sharePaise < 0) {
         throw new Error('Exact shares must be non-negative integer paise');
@@ -33,20 +41,27 @@ function computeSplits({ splitType, amountPaise, memberIds, shares = {} }) {
   }
 
   if (splitType === 'PERCENTAGE') {
-    const pcts = memberIds.map((userId) => Number(shares[userId] ?? 0));
+    const pcts = normalizedIds.map((userId) => {
+      const pct = Number(shares[userId] ?? 0);
+      if (!Number.isFinite(pct) || pct < 0) {
+        throw new Error('Percentages must be non-negative numbers');
+      }
+      return pct;
+    });
     const pctSum = pcts.reduce((a, b) => a + b, 0);
     if (Math.abs(pctSum - 100) > 1e-6) {
       throw new Error('Percentages must sum to 100');
     }
 
-    const raw = memberIds.map((userId, idx) => {
-      const exact = (total * pcts[idx]) / 100;
+    const raw = normalizedIds.map((userId, idx) => {
+      // Round slightly to avoid float drift like 1998.9999999999998 -> 1999
+      const exact = Number(((total * pcts[idx]) / 100).toFixed(10));
       const floorVal = Math.floor(exact);
-      return { userId, floorVal, frac: exact - floorVal };
+      return { userId, idx, floorVal, frac: exact - floorVal };
     });
 
     const remainder = total - raw.reduce((a, r) => a + r.floorVal, 0);
-    const order = [...raw].sort((a, b) => b.frac - a.frac);
+    const order = [...raw].sort((a, b) => (b.frac - a.frac) || (a.idx - b.idx));
     for (let i = 0; i < remainder; i++) {
       order[i % order.length].floorVal += 1;
     }

@@ -19,9 +19,24 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
+function parseId(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+async function isGroupMember(db, groupId, userId) {
+  const [rows] = await db.query(
+    'SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ? LIMIT 1',
+    [groupId, userId]
+  );
+  return rows.length > 0;
+}
+
 router.post('/', auth, async (req, res) => {
-  const { name, description = '' } = req.body;
-  if (!name || !name.trim()) {
+  const { name, description = '' } = req.body || {};
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  const cleanDesc = typeof description === 'string' ? description.trim() : '';
+  if (!cleanName) {
     return res.status(400).json({ error: 'Group name is required' });
   }
   const conn = await pool.getConnection();
@@ -29,7 +44,7 @@ router.post('/', auth, async (req, res) => {
     await conn.beginTransaction();
     const [result] = await conn.query(
       'INSERT INTO `groups` (name, description, created_by) VALUES (?, ?, ?)',
-      [name.trim(), description.trim(), req.user.id]
+      [cleanName, cleanDesc, req.user.id]
     );
     await conn.query(
       'INSERT INTO group_members (group_id, user_id) VALUES (?, ?)',
@@ -38,8 +53,8 @@ router.post('/', auth, async (req, res) => {
     await conn.commit();
     res.status(201).json({
       id: result.insertId,
-      name: name.trim(),
-      description: description.trim(),
+      name: cleanName,
+      description: cleanDesc,
       created_by: req.user.id,
     });
   } catch {
@@ -51,13 +66,19 @@ router.post('/', auth, async (req, res) => {
 });
 
 router.get('/:id/members', auth, async (req, res) => {
+  const groupId = parseId(req.params.id);
+  if (!groupId) return res.status(400).json({ error: 'Invalid group ID' });
   try {
+    if (!(await isGroupMember(pool, groupId, req.user.id))) {
+      return res.status(403).json({ error: 'You are not a member of this group' });
+    }
     const [rows] = await pool.query(
       `SELECT u.id, u.name, u.email
        FROM group_members gm
        JOIN users u ON u.id = gm.user_id
-       WHERE gm.group_id = ?`,
-      [req.params.id]
+       WHERE gm.group_id = ?
+       ORDER BY u.name ASC`,
+      [groupId]
     );
     res.json(rows);
   } catch {
@@ -66,18 +87,25 @@ router.get('/:id/members', auth, async (req, res) => {
 });
 
 router.post('/:id/members', auth, async (req, res) => {
-  const { email } = req.body;
-  if (!email) return res.status(400).json({ error: 'Email is required' });
+  const groupId = parseId(req.params.id);
+  if (!groupId) return res.status(400).json({ error: 'Invalid group ID' });
+
+  const { email } = req.body || {};
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!cleanEmail) return res.status(400).json({ error: 'Email is required' });
   try {
+    if (!(await isGroupMember(pool, groupId, req.user.id))) {
+      return res.status(403).json({ error: 'You are not a member of this group' });
+    }
     const [users] = await pool.query(
       'SELECT id, name, email FROM users WHERE email = ?',
-      [email.trim().toLowerCase()]
+      [cleanEmail]
     );
     if (!users.length) return res.status(404).json({ error: 'User not found' });
 
     await pool.query(
       'INSERT IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)',
-      [req.params.id, users[0].id]
+      [groupId, users[0].id]
     );
     res.status(201).json(users[0]);
   } catch {
