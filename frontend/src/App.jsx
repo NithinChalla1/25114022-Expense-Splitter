@@ -1,122 +1,177 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useState } from 'react';
+import { apiRequest } from './api';
+import GroupExpenses from './components/GroupExpenses';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [user, setUser] = useState(() => {
+    const saved = localStorage.getItem('user');
+    return saved ? JSON.parse(saved) : null;
+  });
+  const [isLogin, setIsLogin] = useState(true);
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [error, setError] = useState('');
+
+  const [groups, setGroups] = useState([]);
+  const [groupForm, setGroupForm] = useState({ name: '', description: '' });
+  const [activeGroup, setActiveGroup] = useState(null);
+
+  useEffect(() => {
+    if (!user) return;
+    apiRequest('/groups')
+      .then(setGroups)
+      .catch((err) => setError(err.message));
+  }, [user]);
+
+  async function handleAuth(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      const path = isLogin ? '/auth/login' : '/auth/signup';
+      const payload = isLogin
+        ? { email: form.email, password: form.password }
+        : form;
+      const data = await apiRequest(path, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('user', JSON.stringify(data.user));
+      setUser(data.user);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleCreateGroup(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      const created = await apiRequest('/groups', {
+        method: 'POST',
+        body: JSON.stringify(groupForm),
+      });
+      setGroups((prev) => [created, ...prev]);
+      setGroupForm({ name: '', description: '' });
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setUser(null);
+    setGroups([]);
+    setActiveGroup(null);
+  }
+
+  if (!user) {
+    return (
+      <div style={{ maxWidth: 400, margin: '4rem auto', fontFamily: 'sans-serif' }}>
+        <h2>{isLogin ? 'Log in' : 'Sign up'}</h2>
+        {error && <p style={{ color: 'crimson' }}>{error}</p>}
+
+        <form onSubmit={handleAuth} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {!isLogin && (
+            <input
+              placeholder="Your name"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              required
+            />
+          )}
+          <input
+            type="email"
+            placeholder="Email"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            required
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            required
+          />
+          <button type="submit">{isLogin ? 'Log in' : 'Create account'}</button>
+        </form>
+
+        <p style={{ marginTop: 12 }}>
+          {isLogin ? 'Need an account? ' : 'Already have one? '}
+          <button
+            type="button"
+            onClick={() => {
+              setIsLogin((prev) => !prev);
+              setError('');
+            }}
+          >
+            {isLogin ? 'Sign up' : 'Log in'}
+          </button>
+        </p>
+      </div>
+    );
+  }
+
+  if (activeGroup) {
+    return (
+      <GroupExpenses
+        group={activeGroup}
+        currentUser={user}
+        onBack={() => setActiveGroup(null)}
+      />
+    );
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div style={{ maxWidth: 640, margin: '2rem auto', fontFamily: 'sans-serif' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2>Hi, {user.name}</h2>
+        <button onClick={logout}>Log out</button>
+      </div>
 
-      <div className="ticks"></div>
+      {error && <p style={{ color: 'crimson' }}>{error}</p>}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      <form onSubmit={handleCreateGroup} style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
+        <input
+          placeholder="Group name (e.g. Room 204)"
+          value={groupForm.name}
+          onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+          required
+          style={{ flex: 1 }}
+        />
+        <input
+          placeholder="Notes (optional)"
+          value={groupForm.description}
+          onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
+          style={{ flex: 1 }}
+        />
+        <button type="submit">Create</button>
+      </form>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      <h3>Your groups</h3>
+      {!groups.length ? (
+        <p>No groups yet—create one above.</p>
+      ) : (
+        <ul style={{ listStyle: 'none', padding: 0 }}>
+          {groups.map((g) => (
+            <li
+              key={g.id}
+              onClick={() => setActiveGroup(g)}
+              style={{
+                border: '1px solid #ddd',
+                borderRadius: 6,
+                padding: 12,
+                marginBottom: 8,
+                cursor: 'pointer',
+              }}
+            >
+              <strong>{g.name}</strong>
+              {g.description && <p style={{ margin: '4px 0 0', color: '#555' }}>{g.description}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
-
-export default App
